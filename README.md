@@ -56,6 +56,30 @@ Checkpoints are written to `experiments/<name>/checkpoints/` (`model_checkpoint_
 
 In `rino.yaml`, the teacher views (seen by teacher and student) have N = 6, 8 and 16 $k_\mathrm{T}$ subjets, and the student-only views have N = 2, 3, 4 and the unclustered jet. The paper's ablation variants start from the same config with the teacher schedule before tuning (teacher temperature warmed up from 0.04 to 0.07 over epochs 0–19, final teacher EMA momentum 0.999); [`studies/evaluation/README.md`](studies/evaluation/README.md#ablations) lists the change for each variant.
 
+### Weight averaging (SWA)
+
+At the end of training, `dino_train.py` also saves the equal-weight average of the weights of the late epochs ([stochastic weight averaging](http://auai.org/uai2018/proceedings/papers/313.pdf), Izmailov et al., UAI 2018) as `model_checkpoint_swa.pt`. It is set in `rino.yaml`:
+
+```yaml
+training:
+  swa:
+    enable: true
+    start_epoch: 30   # average epochs 30-99
+```
+
+The average is computed from the checkpoints saved after each epoch, so it does not change the training or `model_checkpoint_best.pt`. To average a finished run, or another range of epochs:
+
+```bash
+python dino/average_checkpoints.py -c configs/dino/rino.yaml --first-epoch 30 --last-epoch 99
+```
+
+| Checkpoint | Used for |
+|---|---|
+| `model_checkpoint_best.pt` (lowest validation loss) | The main RINO results of the paper; the default for finetuning |
+| `model_checkpoint_swa.pt` (average of epochs 30–99) | The controls with a second training recipe in the paper's appendix, and the RINO run they are compared with |
+
+To use the averaged model, set `inference.load_epoch: swa` for the frozen-backbone probes, or finetune the model `rino-swa` instead of `rino` (see below).
+
 ### Frozen-backbone probes
 
 `dino_inference.py` extracts representations from the pretrained backbone and runs the k-NN (k = 20) and linear probes on JetClass top vs. QCD configured under `inference.acc_tests`:
@@ -70,7 +94,7 @@ Finetuning configs (RINO and baselines, JetNet or Top Quark Tagging, any label f
 
 | Method | `--models` key |
 |---|---|
-| RINO | `rino` |
+| RINO | `rino` (averaged weights: `rino-swa`) |
 | Supervised | `sup` |
 | MPMv1 / MPMv2 | `mpmv1` / `mpmv2` |
 | JetCLR / JetCLR-scale | `jetclr-orig` / `jclr-3tier-recon` |

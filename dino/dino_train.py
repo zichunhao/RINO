@@ -31,6 +31,7 @@ from utils.producers import (
 from utils.logger import LOGGER, configure_logger
 from utils.device import get_available_device, check_bf16_support
 from utils.ema import update_momentum_encoder
+from utils.swa import save_averaged_checkpoint
 from utils.training import (
     aggregate_losses,
     cosine_scheduler,
@@ -1100,6 +1101,25 @@ def train(config: dict[str, Any], use_wandb: bool = False) -> None:
             epoch_num="final",
         )
         LOGGER.info(f"Final model saved to {saved_path}")
+
+        # Weight average (SWA) of the late epochs, saved next to the best checkpoint
+        swa_params = training_params.get("swa") or {}
+        if swa_params.get("enable", False):
+            swa_start_epoch = swa_params["start_epoch"]
+            if epoch < swa_start_epoch:
+                LOGGER.info(
+                    f"No SWA checkpoint: training ended before epoch {swa_start_epoch}"
+                )
+            else:
+                try:
+                    saved_path = save_averaged_checkpoint(
+                        config=config, first_epoch=swa_start_epoch, last_epoch=epoch
+                    )
+                    LOGGER.info(
+                        f"Average of epochs {swa_start_epoch}-{epoch} saved to {saved_path}"
+                    )
+                except FileNotFoundError as e:
+                    LOGGER.warning(f"No SWA checkpoint: {e}")
 
     if accelerator is not None:
         accelerator.end_training()

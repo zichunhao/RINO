@@ -154,6 +154,9 @@ training:
   teacher_momentum:  # EMA rate for teacher network update (cosine schedule)
     initial_value: 0.995
     final_value: 0.997
+  swa:  # also save the average of the weights from start_epoch to the last epoch (model_checkpoint_swa.pt)
+    enable: true
+    start_epoch: 30
   optimizer:
     name: "AdamW"
     params:

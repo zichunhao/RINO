@@ -45,6 +45,14 @@ MODELS = {
         "pos_encoding_kwargs": PBIN_PE,
         "head_hidden_dims": [256, 128],
     },
+    # Same run, average of the late-epoch weights (SWA) instead of the best checkpoint
+    "rino-swa": {
+        "pooling": "mean",
+        "backbone_weight_path": "PROJECT_ROOT/experiments/rino/checkpoints/model_checkpoint_swa.pt",
+        "freeze_backbone": 5,
+        "pos_encoding_kwargs": PBIN_PE,
+        "head_hidden_dims": [256, 128],
+    },
     "mpmv1": {
         "pooling": "mean",
         "backbone_weight_path": "PROJECT_ROOT/experiments/mpmv1/mpmv1-rino/backbone.pt",

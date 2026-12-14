@@ -270,3 +270,42 @@ The C/A and anti-kT results use the same training objective on views
 reclustered with `dino/preprocess/jetclass/cluster.py --algorithm cambridge` or
 `--algorithm antikt`; point the config's `training.dataloader` at a dataloader
 config for those files.
+
+## Controls with a second training recipe
+
+Both controls are compared with RINO trained with the same recipe and seed:
+DINOv2's default teacher schedule (teacher temperature linear from 0.04 to 0.07
+over the first 20 epochs, EMA momentum cosine from 0.994 to 1.0), evaluated with
+the average of the weights of epochs 30–99.
+
+| Run | Config (and `--models` key) | Change |
+|---|---|---|
+| RINO, second recipe | `configs/dino/rino-dinov2-teacher.yaml` (`rino-dinov2-teacher`) | teacher schedule of `configs/dino/rino.yaml` |
+| Matched views | `configs/jetclr/rino-views.yaml` (`jetclr-rino-views`) | NT-Xent and masked reconstruction on RINO's views, with RINO's positional encoding, projection head and KoLeo; no teacher |
+| Cross-scale invariance | `configs/dino/rino-scale-invariance.yaml` (`rino-scale-invariance`) | second recipe plus `loss_params.scale_invariance.weight: 1.0` (`dino/losses/scale_invariance_loss.py`) |
+
+```bash
+# pretrain (dino_train.py saves the averaged weights at the end of training)
+for cfg in rino-dinov2-teacher rino-scale-invariance; do
+  accelerate launch --multi_gpu --num_processes=2 dino/dino_train.py -c configs/dino/$cfg.yaml
+done
+accelerate launch --multi_gpu --num_processes=2 dino/jetclr_train.py -c configs/jetclr/rino-views.yaml
+python dino/average_checkpoints.py -c configs/jetclr/rino-views.yaml --first-epoch 30 --last-epoch 99
+
+# finetuning configs; finetune and evaluate each for 5 seeds (top-level README)
+python configs/gen_le_configs.py --task jn --fractions 1.0 --fp32 \
+    --models rino-dinov2-teacher jetclr-rino-views rino-scale-invariance
+
+# cosine similarity across kT scales without and with the invariance term
+for cfg in rino-dinov2-teacher rino-scale-invariance; do
+  python studies/representation/scale_structure/compute_scale_cosines.py \
+      --model-type dino --model-config configs/dino/$cfg.yaml --load-epoch swa \
+      --output-dir experiments/studies/scale_structure/$cfg
+done
+python studies/representation/scale_structure/plot_cosine_matrices.py \
+    --panel stats=experiments/studies/scale_structure/rino-dinov2-teacher/cosine_similarity_stats.json \
+            teacher=6,8,16 title='Without $\mathcal{L}_\mathrm{inv}$' \
+    --panel stats=experiments/studies/scale_structure/rino-scale-invariance/cosine_similarity_stats.json \
+            teacher=6,8,16 title='With $\mathcal{L}_\mathrm{inv}$' \
+    --ncols 2 --colorbar right --output experiments/studies/figures/scale_invariance_control.pdf
+```

@@ -9,6 +9,7 @@ from torch import optim
 from accelerate import Accelerator
 from augmentations import Augmenter
 from augmentations.pre_loading import apply_jetclr_view, apply_lorentz_view
+from losses import scale_invariance_loss
 
 module_dir: Path = Path(__file__).resolve().parent
 PROJECT_ROOT: Path = module_dir.parent
@@ -523,6 +524,7 @@ def process_batch(
     # ------------------------------------------------------------------ #
     all_student_dino_outputs: list[torch.Tensor] = []
     all_student_dino_reps: list[torch.Tensor] = []
+    all_student_local_reps: list[torch.Tensor] = []
     all_teacher_dino_outputs: list[torch.Tensor] = []
     all_teacher_dino_reps: list[torch.Tensor] = []
     all_teacher_argmax: list[torch.Tensor] = []
@@ -567,7 +569,7 @@ def process_batch(
         teacher_selected_view_keys.update(selected_keys)
 
     for view_config in augmentation_params["local"]:
-        (student_dino_outputs, _), _, _, _ = process_view(
+        (student_dino_outputs, student_local_reps), _, _, _ = process_view(
             student_backbone=student_backbone,
             student_dino_head=student_dino_head,
             teacher_backbone=None,
@@ -584,6 +586,7 @@ def process_batch(
             exclude_view_keys=teacher_selected_view_keys,
         )
         all_student_dino_outputs.extend(student_dino_outputs)
+        all_student_local_reps.extend(student_local_reps)
 
     student_dino_output = torch.cat(all_student_dino_outputs)
     teacher_dino_output = torch.cat(all_teacher_dino_outputs)
@@ -625,6 +628,18 @@ def process_batch(
             )
         total_loss = total_loss + koleo_loss_value
         loss_components.update(koleo_loss_components)
+
+    # ------------------------------------------------------------------ #
+    # Cross-scale invariance penalty (all views of student backbone)      #
+    # ------------------------------------------------------------------ #
+    scale_invariance_params = config["loss_params"].get("scale_invariance") or {}
+    scale_invariance_weight = scale_invariance_params.get("weight", 0.0)
+    if scale_invariance_weight > 0:
+        scale_invariance_value = scale_invariance_loss(
+            all_student_dino_reps + all_student_local_reps
+        )
+        total_loss = total_loss + scale_invariance_weight * scale_invariance_value
+        loss_components["scale_invariance_loss"] = scale_invariance_value.item()
 
     # ------------------------------------------------------------------ #
     # Shared clean-particle forward pass (Gram + iBOT both need it)       #

@@ -76,7 +76,7 @@ python dino/average_checkpoints.py -c configs/dino/rino.yaml --first-epoch 30 --
 | Checkpoint | Used for |
 |---|---|
 | `model_checkpoint_best.pt` (lowest validation loss) | The main RINO results of the paper; the default for finetuning |
-| `model_checkpoint_swa.pt` (average of epochs 30–99) | The controls with a second training recipe in the paper's appendix, and the RINO run they are compared with |
+| `model_checkpoint_swa.pt` (average of epochs 30–99) | The [controls with a second training recipe](studies/evaluation/README.md#controls-with-a-second-training-recipe) in the paper's appendix, and the RINO run they are compared with |
 
 To use the averaged model, set `inference.load_epoch: swa` for the frozen-backbone probes, or finetune the model `rino-swa` instead of `rino` (see below).
 
@@ -111,6 +111,8 @@ python configs/gen_le_configs.py --task tt --fractions 1.0
 ```
 
 The generated configs use the MLP head (hidden layers of 256 and 128); for a linear head, set `hidden_dims`, `activations`, `batch_norms` and `dropouts` under `models.head.params` to `[]`.
+
+They use bf16 mixed precision by default. The paper's models were finetuned in full precision: add `--fp32` to generate those configs (their names end in `-fp32`).
 
 Each config is finetuned and evaluated with several seeds; `--run-index N` sets the seed and writes to a `run-N/` subdirectory. Inference evaluates the JetNet (or Top Quark Tagging) validation and test sets and the JetClass test set (top vs. QCD), and `eval_per_class.py` aggregates the runs (mean and standard deviation, plus the ensemble):
 

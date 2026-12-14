@@ -14,6 +14,9 @@ Usage:
     # Generate TT LE for all fractions
     python configs/gen_le_configs.py --task tt --fractions 0.0001 0.001 0.01 0.1 0.2 0.5
 
+    # Full precision instead of bf16, as in the paper (names end in -fp32)
+    python configs/gen_le_configs.py --task jn --fractions 1.0 --models rino --fp32
+
     # Dry run
     python configs/gen_le_configs.py --task tt --fractions 1.0 --dry-run
 """
@@ -98,6 +101,28 @@ MODELS = {
         "freeze_backbone": 5,
         "head_hidden_dims": [256, 128],
     },
+    # Controls with a second training recipe (paper's appendix), averaged weights (SWA)
+    "rino-dinov2-teacher": {
+        "pooling": "mean",
+        "backbone_weight_path": "PROJECT_ROOT/experiments/rino-dinov2-teacher/checkpoints/model_checkpoint_swa.pt",
+        "freeze_backbone": 5,
+        "pos_encoding_kwargs": PBIN_PE,
+        "head_hidden_dims": [256, 128],
+    },
+    "rino-scale-invariance": {
+        "pooling": "mean",
+        "backbone_weight_path": "PROJECT_ROOT/experiments/rino-scale-invariance/checkpoints/model_checkpoint_swa.pt",
+        "freeze_backbone": 5,
+        "pos_encoding_kwargs": PBIN_PE,
+        "head_hidden_dims": [256, 128],
+    },
+    "jetclr-rino-views": {
+        "pooling": "mean",
+        "backbone_weight_path": "PROJECT_ROOT/experiments/jetclr-rino-views/checkpoints/model_checkpoint_swa.pt",
+        "freeze_backbone": 5,
+        "pos_encoding_kwargs": PBIN_PE,
+        "head_hidden_dims": [256, 128],
+    },
 }
 
 # Fraction name mapping
@@ -139,8 +164,12 @@ TASK_SETTINGS = {
 }
 
 
-def make_config(model_name: str, task_name: str, fraction: float) -> tuple[dict, str]:
+def make_config(
+    model_name: str, task_name: str, fraction: float, use_bf16: bool = True
+) -> tuple[dict, str]:
     """Build the finetuning config for one model, task and label fraction.
+
+    ``use_bf16=False`` finetunes in full precision (fp32).
 
     Returns the config dict and the config subdirectory it belongs to.
     """
@@ -162,6 +191,8 @@ def make_config(model_name: str, task_name: str, fraction: float) -> tuple[dict,
             name = f"finetune-jn-{model_name}"
         else:
             name = f"finetune-tt-{model_name}"
+    if not use_bf16:
+        name += "-fp32"
 
     # Backbone
     params = copy.deepcopy(BACKBONE_BASE)
@@ -196,8 +227,8 @@ def make_config(model_name: str, task_name: str, fraction: float) -> tuple[dict,
 
     cfg = {
         "name": name,
-        "device": "cuda", "accelerate": True, "use_bf16": True,
-        "float32_matmul_precision": "high",
+        "device": "cuda", "accelerate": True, "use_bf16": use_bf16,
+        "float32_matmul_precision": "high" if use_bf16 else "highest",
         "models": {"backbone": {"type": "JetTransformerEncoder", "params": params}, "head": head},
         "shuffle": {"training": True, "inference": False},
         "training": {
@@ -290,6 +321,8 @@ def main():
                         help="Keys of MODELS to generate (default: all)")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR,
                         help="Output root; configs go to <out-dir>/<subdir>/")
+    parser.add_argument("--fp32", action="store_true",
+                        help="Finetune in full precision instead of bf16, as in the paper")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -300,7 +333,9 @@ def main():
             print(f"Unknown model: {model_name}, skipping")
             continue
         for frac in args.fractions:
-            cfg, subdir = make_config(model_name, args.task, frac)
+            cfg, subdir = make_config(
+                model_name, args.task, frac, use_bf16=not args.fp32
+            )
             out_dir = args.out_dir / subdir
             out_path = out_dir / f"{cfg['name']}.yaml"
             if args.dry_run:

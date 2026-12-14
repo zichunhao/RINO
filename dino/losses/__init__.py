@@ -5,4 +5,5 @@ from .ibot_loss import iBOTLoss
 from .koleo_loss import KoLeoLoss
 from .ntxent_loss import NTXentLoss
 from .recon_loss import ReconLoss
+from .scale_invariance_loss import scale_invariance_loss
 from .warmup_schedule import WarmupSchedule
